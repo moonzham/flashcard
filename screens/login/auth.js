@@ -24,6 +24,7 @@ async function initGIS() {
       state.user = { name: payload.name, email: payload.email, picture: payload.picture, sub: payload.sub };
       state._supaToken = credResp.credential;
       saveUserToStorage({ ...state.user, _token: credResp.credential });
+      showLoading('로그인 중...');
       await sbSignInWithGoogle(credResp.credential, nonce && nonce.raw);   // 실패해도 anon 폴백
       showLoading('데이터 불러오는 중...');
       await loadAllData();
@@ -44,16 +45,9 @@ async function tryAutoLogin() {
 }
 
 function signIn() {
-  showLoading('Google 로그인 중...');
-  google.accounts.id.prompt((notification) => {
-    // 모바일 크롬에서 One Tap 팝업이 차단되면 콜백이 안 옴
-    // isNotDisplayed: 팝업 자체가 안 뜸
-    // isSkippedMoment: 사용자가 닫았거나 자동으로 스킵됨
-    if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-      hideLoading();
-      showLoginScreen();
-    }
-  });
+  // FedCM에서는 One Tap 표시 여부를 확인할 수 없으므로 팝업만 요청한다.
+  // 팝업이 숨겨지거나 취소되어도 로딩 오버레이가 화면을 막지 않는다.
+  google.accounts.id.prompt();
 }
 
 function signOut() {
