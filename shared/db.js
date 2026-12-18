@@ -33,12 +33,12 @@ function _sbFromResponse(j) {
 }
 
 // Google id_token으로 Supabase 세션 생성. 성공 true / 실패 false (실패해도 앱은 anon으로 계속)
-async function sbSignInWithGoogle(idToken) {
+async function sbSignInWithGoogle(idToken, nonce) {
   try {
     const res = await fetch(`${SUPA_URL}/auth/v1/token?grant_type=id_token`, {
       method: 'POST',
       headers: { 'apikey': SUPA_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: 'google', id_token: idToken }),
+      body: JSON.stringify(nonce ? { provider: 'google', id_token: idToken, nonce } : { provider: 'google', id_token: idToken }),
     });
     if (!res.ok) {
       console.warn('Supabase 로그인 실패, anon 키로 계속합니다: HTTP ' + res.status);
