@@ -5,7 +5,7 @@ const CLIENT_ID = '603081180385-5dmfebn8mm239lod4solqkig2molj886.apps.googleuser
 const EMOJIS = ['📚','🇺🇸','🇯🇵','🇨🇳','🔢','🧪','🎵','💼','📝','🌏','⚙️','🏥'];
 
 // ── Supabase 연결 정보 ──
-// anon key는 공개되어도 안전 (RLS가 데이터 보호)
+// anon key는 공개 키. 데이터 보호는 RLS + Supabase 로그인 세션이 담당 (shared/db.js 참고)
 const SUPA_URL = 'https://wyujirkoyzhyetrpyyhx.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind5dWppcmtveXpoeWV0cnB5eWh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3NDE1NTgsImV4cCI6MjA5MjMxNzU1OH0.9deK6cqyhPh3eUk53pO9dATSLxEQoEAGQCMsbn40dKU';
 const SUPA_SCHEMA = 'flashcard'; // 스키마 분리 (다른 앱과 테이블 충돌 방지)

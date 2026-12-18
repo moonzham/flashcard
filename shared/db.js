@@ -1,14 +1,91 @@
 // ════════════════════════════════════════════════
-// Supabase REST API 래퍼
+// Supabase REST API 래퍼 + Supabase Auth 세션
 // ════════════════════════════════════════════════
-// anon key는 공개되어도 안전 (RLS가 데이터 보호)
+// anon key는 공개 키. 데이터 보호는 RLS + 로그인 세션(JWT)이 담당한다.
 // Accept-Profile / Content-Profile 헤더로 flashcard 스키마 지정
+//
+// 로그인 흐름: Google id_token → Supabase /auth/v1/token(grant_type=id_token)
+//             → access_token(JWT)으로 REST 호출. 실패하면 anon key로 폴백한다.
+// (Storage / Edge Function 호출은 기존처럼 anon key를 그대로 사용)
+
+const SB_SESSION_KEY = 'fc_sb';
+let _sbSession = null;      // { access_token, refresh_token, expires_at(ms) }
+let _sbRefreshing = null;   // 동시 갱신 방지 (refresh token은 1회용)
+
+function _sbLoad() {
+  if (_sbSession) return _sbSession;
+  try { _sbSession = JSON.parse(sessionStorage.getItem(SB_SESSION_KEY)); } catch { _sbSession = null; }
+  return _sbSession;
+}
+function _sbStore(s) {
+  _sbSession = s;
+  try {
+    if (s) sessionStorage.setItem(SB_SESSION_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(SB_SESSION_KEY);
+  } catch {}
+}
+function _sbFromResponse(j) {
+  return {
+    access_token: j.access_token,
+    refresh_token: j.refresh_token,
+    expires_at: Date.now() + (j.expires_in || 3600) * 1000,
+  };
+}
+
+// Google id_token으로 Supabase 세션 생성. 성공 true / 실패 false (실패해도 앱은 anon으로 계속)
+async function sbSignInWithGoogle(idToken) {
+  try {
+    const res = await fetch(`${SUPA_URL}/auth/v1/token?grant_type=id_token`, {
+      method: 'POST',
+      headers: { 'apikey': SUPA_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', id_token: idToken }),
+    });
+    if (!res.ok) {
+      console.warn('Supabase 로그인 실패, anon 키로 계속합니다: HTTP ' + res.status);
+      return false;
+    }
+    _sbStore(_sbFromResponse(await res.json()));
+    return true;
+  } catch (e) {
+    console.warn('Supabase 로그인 오류:', e);
+    return false;
+  }
+}
+
+async function _sbRefresh(refreshToken) {
+  try {
+    const res = await fetch(`${SUPA_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { 'apikey': SUPA_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) { _sbStore(null); return false; }
+    _sbStore(_sbFromResponse(await res.json()));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// REST 호출에 쓸 토큰: 세션이 있으면 사용자 JWT(만료 임박 시 갱신), 없으면 anon 키
+async function sbAccessToken() {
+  const s = _sbLoad();
+  if (!s) return SUPA_KEY;
+  if (Date.now() < s.expires_at - 60000) return s.access_token;
+  if (!_sbRefreshing) {
+    _sbRefreshing = _sbRefresh(s.refresh_token).finally(() => { _sbRefreshing = null; });
+  }
+  const ok = await _sbRefreshing;
+  return ok && _sbSession ? _sbSession.access_token : SUPA_KEY;
+}
+
+function sbSignOut() { _sbStore(null); }
+
 async function sbFetch(path, options = {}) {
-  // RLS 비활성화 상태 → anon key로 직접 인증
-  // (추후 Supabase Auth 연동 시 user JWT로 교체 예정)
+  const token = await sbAccessToken();
   const headers = {
     'apikey': SUPA_KEY,
-    'Authorization': `Bearer ${SUPA_KEY}`,
+    'Authorization': `Bearer ${token}`,
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     ...options.headers,
@@ -16,7 +93,9 @@ async function sbFetch(path, options = {}) {
   const res = await fetch(`${SUPA_URL}/rest/v1/${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.message || `HTTP ${res.status}`);
+    const e = new Error(err.message || `HTTP ${res.status}`);
+    if (res.status === 401 || res.status === 403) e.code = 'AUTH';
+    throw e;
   }
   const text = await res.text();
   return text ? JSON.parse(text) : null;
@@ -86,7 +165,13 @@ async function loadAllData() {
     showSyncDone();
   } catch(e) {
     console.error(e);
-    showToast('데이터 로드 실패: ' + e.message);
+    if (e.code === 'AUTH' && !_sbLoad()) {
+      // 로그인 세션 없이 접근이 거절됨 → 다시 로그인
+      sessionStorage.removeItem('fc_user');
+      showLoginScreen();
+    } else {
+      showToast('데이터 로드 실패: ' + e.message);
+    }
   } finally {
     hideLoading();
   }

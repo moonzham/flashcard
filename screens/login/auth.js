@@ -2,7 +2,7 @@
 // Google Identity Services (GIS) 초기화
 // ════════════════════════════════════════════════
 // google.accounts.id 단독 사용 (Drive 제거)
-// id_token JWT 파싱 → user.sub을 Supabase RLS user_id로 사용
+// id_token JWT 파싱 → user.sub은 user_id 컬럼 값, 데이터 접근은 Supabase 로그인 세션(JWT)+RLS로 보호
 
 function initGIS() {
   google.accounts.id.initialize({
@@ -12,6 +12,7 @@ function initGIS() {
       state.user = { name: payload.name, email: payload.email, picture: payload.picture, sub: payload.sub };
       state._supaToken = credResp.credential;
       saveUserToStorage({ ...state.user, _token: credResp.credential });
+      await sbSignInWithGoogle(credResp.credential);   // 실패해도 anon 폴백
       showLoading('데이터 불러오는 중...');
       await loadAllData();
     },
@@ -45,6 +46,7 @@ function signIn() {
 
 function signOut() {
   sessionStorage.removeItem('fc_user');
+  sbSignOut();
   Object.assign(state, { user: null, decks: [], cardProgress: {}, _supaToken: null });
   document.getElementById('tab-bar').style.display = 'none';
   showLoginScreen();
